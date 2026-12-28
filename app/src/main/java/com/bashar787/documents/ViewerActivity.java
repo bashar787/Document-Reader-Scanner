@@ -94,6 +94,7 @@ public class ViewerActivity extends Activity {
             return;
         }
 
+        boolean persistable = false;
         try {
             int flags = getIntent().getFlags()
                     & (Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -101,13 +102,37 @@ public class ViewerActivity extends Activity {
             if (flags != 0) {
                 getContentResolver().takePersistableUriPermission(uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                persistable = true;
             }
         } catch (Exception ignored) {
             // ليست كل الـ Uri قابلة للحفظ الدائم؛ الفتح الحالي يكفي
         }
-        Library.touch(this, uri.toString(), name, ext.isEmpty() ? mime : ext);
+        // لا نضيف للمكتبة ملفاً بصلاحية مؤقتة فقط (كملف واتساب): صلاحيته
+        // تنتهي بإغلاق هذه الشاشة فيصير مدخل المكتبة ميتاً لا يُفتح.
+        // ملفاتنا الداخلية وملفات المنتقي (صلاحية دائمة) تدخل كالمعتاد.
+        if (persistable || hasDurableAccess(uri)) {
+            Library.touch(this, uri.toString(), name, ext.isEmpty() ? mime : ext);
+        }
 
         dispatch();
+    }
+
+    /** هل يبقى الوصول لهذا الـ Uri صالحاً بعد إغلاق الشاشة؟ */
+    private boolean hasDurableAccess(Uri candidate) {
+        if (FileUtil.AUTHORITY.equals(candidate.getAuthority())
+                || "file".equals(candidate.getScheme())) {
+            return true;
+        }
+        try {
+            for (android.content.UriPermission permission
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (permission.isReadPermission()
+                        && candidate.equals(permission.getUri())) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
     }
 
     // ------------------------------------------------------------------ Intent

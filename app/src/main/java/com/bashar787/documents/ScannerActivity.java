@@ -182,6 +182,9 @@ public class ScannerActivity extends Activity {
             intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            // أعلام المنح لا تصل إلى EXTRA_OUTPUT وحده؛ ClipData يجعل المنح
+            // يصل إلى أي تطبيق كاميرا يختاره المستخدم من القائمة.
+            intent.setClipData(ClipData.newRawUri("", uri));
             grantToCameraApps(intent, uri);
             startActivityForResult(intent, REQ_CAMERA);
         } catch (Exception e) {

@@ -1,18 +1,17 @@
 package com.bashar787.documents;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.pdf.PdfDocument;
-import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -25,7 +24,6 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 
@@ -139,6 +137,9 @@ public class IdCardActivity extends Activity {
             intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            // أعلام المنح لا تصل إلى EXTRA_OUTPUT وحده؛ ClipData يجعل المنح
+            // يصل إلى أي تطبيق كاميرا يختاره المستخدم من القائمة.
+            intent.setClipData(ClipData.newRawUri("", uri));
             try {
                 List<ResolveInfo> apps = getPackageManager()
                         .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
@@ -310,26 +311,9 @@ public class IdCardActivity extends Activity {
         canvas.drawRoundRect(dst, 8f, 8f, border);
     }
 
-    /** فكّ صورة مع تصحيح اتجاه EXIF (صور الكاميرا غالباً مدوّرة). */
+    /** فكّ صورة؛ تصحيح اتجاه EXIF صار داخل FileUtil.decodeBitmap نفسه. */
     private Bitmap decodeUpright(Uri uri, int maxDim) throws Exception {
-        Bitmap bmp = FileUtil.decodeBitmap(this, uri, maxDim);
-        int rotation = 0;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in != null) {
-                ExifInterface exif = new ExifInterface(in);
-                int orientation = exif.getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-                if (orientation == ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
-                else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
-                else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
-            }
-        } catch (Exception ignored) { }
-        if (rotation == 0) return bmp;
-        Matrix matrix = new Matrix();
-        matrix.postRotate(rotation);
-        Bitmap rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), matrix, true);
-        if (rotated != bmp) bmp.recycle();
-        return rotated;
+        return FileUtil.decodeBitmap(this, uri, maxDim);
     }
 
     private void showPdfResult(File pdf) {

@@ -6,7 +6,9 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.graphics.pdf.PdfDocument;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.print.PrintAttributes;
@@ -144,7 +146,11 @@ public final class FileUtil {
                         .build());
     }
 
-    /** تحميل صورة من Uri مع تصغير آمن للذاكرة (أقصى بعد تقريبي). */
+    /**
+     * تحميل صورة من Uri مع تصغير آمن للذاكرة (أقصى بعد تقريبي) وتصحيح
+     * اتجاه EXIF: صور الكاميرا العمودية تُخزَّن غالباً أفقية مع وسم اتجاه،
+     * وBitmapFactory وحده يتجاهله فتظهر الصورة مدوّرة في العارض وPDF.
+     */
     public static Bitmap decodeBitmap(Context c, Uri uri, int maxDim) throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
@@ -155,9 +161,59 @@ public final class FileUtil {
         while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDim) sample *= 2;
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = sample;
+        Bitmap bmp;
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
-            Bitmap bmp = BitmapFactory.decodeStream(in, null, opts);
+            bmp = BitmapFactory.decodeStream(in, null, opts);
             if (bmp == null) throw new IOException("تعذر قراءة الصورة");
+        }
+        return applyExifOrientation(c, uri, bmp);
+    }
+
+    /** يدوّر/يعكس الصورة حسب وسم EXIF إن وُجد، ويعيدها كما هي عند غيابه. */
+    private static Bitmap applyExifOrientation(Context c, Uri uri, Bitmap bmp) {
+        int orientation;
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) return bmp;
+            orientation = new ExifInterface(in).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        } catch (Exception e) {
+            return bmp;
+        }
+        Matrix matrix = new Matrix();
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                matrix.setScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                matrix.setRotate(180);
+                break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                matrix.setRotate(180);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_TRANSPOSE:
+                matrix.setRotate(90);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                matrix.setRotate(90);
+                break;
+            case ExifInterface.ORIENTATION_TRANSVERSE:
+                matrix.setRotate(270);
+                matrix.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                matrix.setRotate(270);
+                break;
+            default:
+                return bmp;
+        }
+        try {
+            Bitmap rotated = Bitmap.createBitmap(
+                    bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), matrix, true);
+            if (rotated != bmp) bmp.recycle();
+            return rotated;
+        } catch (Exception e) {
             return bmp;
         }
     }
